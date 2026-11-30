@@ -773,7 +773,7 @@ export async function POST(request: Request) {
                 (c.whereToRun === "cmd" || c.whereToRun === "run") &&
                 isSafeCorporateCommand(c.command)
             )
-            .slice(0, 4)
+            .slice(0, 10)
         : undefined;
 
     const safeSteps =
@@ -781,7 +781,6 @@ export async function POST(request: Request) {
         ? parsed.steps
             .filter((s) => typeof s === "string" && s.trim().length > 0)
             .map((s) => s.trim())
-            .slice(0, 6)
         : undefined;
 
     const safeQuickReplies = Array.isArray(parsed.quickReplies)
@@ -790,7 +789,7 @@ export async function POST(request: Request) {
             (q) =>
               typeof q === "string" &&
               q.trim().length >= 2 &&
-              q.trim().length <= 75
+              q.trim().length <= 90
           )
           .map((q) => q.trim())
           .slice(0, 4)
@@ -802,13 +801,13 @@ export async function POST(request: Request) {
             .filter((code) => typeof code === "string")
             .map((code) => code.trim().toUpperCase())
             .filter((code) => VALID_POP_CODES.has(code))
-            .slice(0, 2)
+            .slice(0, 4)
         : undefined;
 
     const safeDiagnosedIssue =
       typeof parsed.diagnosedIssue === "string" &&
       parsed.diagnosedIssue.trim().length > 0
-        ? parsed.diagnosedIssue.trim().slice(0, 280)
+        ? parsed.diagnosedIssue.trim()
         : undefined;
 
     return NextResponse.json({

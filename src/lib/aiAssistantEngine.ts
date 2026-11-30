@@ -1138,16 +1138,30 @@ export function buildTicketSummary(
     )
     .filter(Boolean);
 
-  const assistantMsgs = messages.filter((m) => m.role === "assistant");
+  // Filtra apenas a saudação automática inicial e avisos temporários de reconexão
+  const assistantMsgs = messages.filter(
+    (m) =>
+      m.role === "assistant" &&
+      m.id !== "welcome-msg" &&
+      !m.content.trim().startsWith("Olá! Sou a IA") &&
+      !m.retryPayload
+  );
 
-  // Prioriza o diagnóstico técnico específico da IA (evitando sobrescrever por mensagem genérica de escalonamento)
-  const allDiagnoses = assistantMsgs
-    .map((m) => m.diagnosedIssue?.trim())
-    .filter((d): d is string => Boolean(d));
-  const specificDiagnosis = [...allDiagnoses]
-    .reverse()
-    .find((d) => !d.startsWith("Caso persistente após triagem"));
-  const bestDiagnosis = specificDiagnosis ?? allDiagnoses[allDiagnoses.length - 1];
+  // Coleta diagnósticos técnicos completos sem cortar caracteres
+  const allDiagnoses = Array.from(
+    new Set(
+      assistantMsgs
+        .map((m) => m.diagnosedIssue?.trim())
+        .filter((d): d is string => Boolean(d))
+    )
+  );
+  const specificDiagnoses = allDiagnoses.filter(
+    (d) => !d.startsWith("Caso persistente após triagem")
+  );
+  const fullDiagnosis =
+    specificDiagnoses.length > 0
+      ? specificDiagnoses.join(" | ")
+      : allDiagnoses.join(" | ");
 
   // Coleta códigos de POPs consultados/recomendados enriquecidos com seus títulos oficiais
   const suggestedCodes = Array.from(
@@ -1166,28 +1180,52 @@ export function buildTicketSummary(
     return found ? `${found.code} (${found.title})` : code;
   });
 
-  // Coleta passos técnicos já orientados ao colaborador (ignorando instruções de "copiar resumo / abrir chamado")
-  const rawGuidedSteps = assistantMsgs.flatMap((m) => m.steps ?? []);
-  const technicalSteps = Array.from(
-    new Set(
-      rawGuidedSteps
-        .map((s) => s.trim())
-        .filter(
-          (s) =>
-            s.length > 0 &&
-            !/copiar resumo|portal de chamados/i.test(s)
-        )
-        .map((s) => (s.length > 110 ? `${s.slice(0, 107).trimEnd()}...` : s))
-    )
-  ).slice(0, 4);
+  // Monta na íntegra tudo o que a IA explicou e orientou no chat (sem corte de caracteres "..." nem limite de passos)
+  const fullAiGuidanceBlocks: string[] = [];
+  const seenSteps = new Set<string>();
 
-  const executedCommands = Array.from(
-    new Set(
-      assistantMsgs
-        .flatMap((m) => (m.commands ?? []).map((c) => c.command.trim()))
-        .filter((cmd) => cmd.length > 0 && cmd.toLowerCase() !== "hostname")
-    )
-  );
+  assistantMsgs.forEach((m) => {
+    const cleanContent = m.content.trim();
+    const validSteps = (m.steps ?? [])
+      .map((s) => s.trim())
+      .filter(
+        (s) =>
+          s.length > 0 &&
+          !/copiar resumo|portal de chamados/i.test(s) &&
+          !seenSteps.has(s)
+      );
+
+    validSteps.forEach((s) => seenSteps.add(s));
+
+    const blockLines: string[] = [];
+    if (cleanContent) {
+      blockLines.push(`  - ${cleanContent.replace(/\n+/g, " ")}`);
+    }
+    validSteps.forEach((stepText, idx) => {
+      blockLines.push(`    ${idx + 1}. ${stepText}`);
+    });
+
+    if (blockLines.length > 0) {
+      fullAiGuidanceBlocks.push(blockLines.join("\n"));
+    }
+  });
+
+  // Comandos completos com rótulo, comando e explicação na íntegra
+  const seenCommands = new Set<string>();
+  const fullCommandLines: string[] = [];
+  assistantMsgs.forEach((m) => {
+    (m.commands ?? []).forEach((c) => {
+      const cmd = c.command.trim();
+      if (!cmd || cmd.toLowerCase() === "hostname" || seenCommands.has(cmd)) {
+        return;
+      }
+      seenCommands.add(cmd);
+      const whereLabel = c.whereToRun === "cmd" ? "CMD" : "Win + R";
+      fullCommandLines.push(
+        `  - [${whereLabel}] ${c.label.trim()}: ${cmd} (${c.explanation.trim()})`
+      );
+    });
+  });
 
   const sentScreenshot = messages.some(
     (m) => m.role === "user" && Boolean(m.imagePreviewUrl)
@@ -1217,21 +1255,21 @@ export function buildTicketSummary(
     `• Relato do colaborador: ${mainIssue}`,
   ];
 
-  if (bestDiagnosis) {
-    lines.push(`• Diagnóstico técnico preliminar (IA): ${bestDiagnosis}`);
+  if (fullDiagnosis) {
+    lines.push(`• Diagnóstico técnico preliminar (IA): ${fullDiagnosis}`);
   }
 
-  if (technicalSteps.length > 0) {
+  if (fullAiGuidanceBlocks.length > 0) {
     lines.push(
-      `• Verificações já orientadas no autoatendimento: ${technicalSteps.join(
-        " ; "
+      `• Orientações passadas pela IA no chat (na íntegra):\n${fullAiGuidanceBlocks.join(
+        "\n"
       )}`
     );
   }
 
-  if (executedCommands.length > 0) {
+  if (fullCommandLines.length > 0) {
     lines.push(
-      `• Comandos seguros orientados: ${executedCommands.join(" ; ")}`
+      `• Comandos seguros orientados:\n${fullCommandLines.join("\n")}`
     );
   }
 
