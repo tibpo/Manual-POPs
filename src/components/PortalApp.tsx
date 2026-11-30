@@ -363,6 +363,7 @@ export function PortalApp() {
               setCatalogIndexExpanded((prev) => !prev)
             }
             onOpenPop={openPop}
+            onSearchChange={handleSearchChange}
             onClearSearch={clearSearch}
             onOpenThemeReader={openThemeReader}
             onPdfAction={handlePdfAction}

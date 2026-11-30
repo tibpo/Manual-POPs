@@ -67,7 +67,7 @@ export function Header({
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Buscar dúvida, sintoma ou POP..."
+              placeholder="Ex: windows lento, sem internet, POP..."
               className="w-full bg-white/15 text-white placeholder-white/70 text-sm rounded-lg pl-9 pr-8 py-2 border border-white/25 focus:outline-none focus:bg-white focus:text-stoneink focus:placeholder-stone-400 transition"
             />
             <svg
