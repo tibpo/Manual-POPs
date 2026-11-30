@@ -39,6 +39,7 @@ export interface ChatMessage {
   recommendedPops?: ChatActionPop[];
   quickReplies?: string[];
   diagnosedIssue?: string;
+  itActionSummary?: string;
   interactionId?: string;
   advancedPlaybookId?: string;
   suggestTicket?: boolean;
@@ -1110,6 +1111,7 @@ export function formatPlaybookResponse(
     steps: playbook.steps,
     quickReplies: playbook.quickReplies,
     diagnosedIssue: playbook.title,
+    itActionSummary: `Orientada execução do procedimento guiado "${playbook.title}".`,
     recommendedPops: relatedPops.length > 0 ? relatedPops : undefined,
     suggestTicket: true,
     askResolutionFeedback: true,
@@ -1129,7 +1131,8 @@ export function buildTicketSummary(
   messages: ChatMessage[],
   currentPopCode: string | null
 ): string {
-  const userTexts = messages
+  // Relato do colaborador (remove apenas cliques idênticos consecutivos em botões como "Ainda persiste | Ainda persiste")
+  const rawUserTexts = messages
     .filter((m) => m.role === "user")
     .map((m) =>
       m.imagePreviewUrl && !m.content.trim()
@@ -1138,7 +1141,11 @@ export function buildTicketSummary(
     )
     .filter(Boolean);
 
-  // Filtra apenas a saudação automática inicial e avisos temporários de reconexão
+  const dedupedUserTexts = rawUserTexts.filter(
+    (txt, idx) =>
+      idx === 0 || txt.toLowerCase() !== rawUserTexts[idx - 1].toLowerCase()
+  );
+
   const assistantMsgs = messages.filter(
     (m) =>
       m.role === "assistant" &&
@@ -1147,23 +1154,65 @@ export function buildTicketSummary(
       !m.retryPayload
   );
 
-  // Coleta diagnósticos técnicos completos sem cortar caracteres
-  const allDiagnoses = Array.from(
-    new Set(
-      assistantMsgs
-        .map((m) => m.diagnosedIssue?.trim())
-        .filter((d): d is string => Boolean(d))
-    )
-  );
+  // Diagnóstico técnico consolidado (usa o diagnóstico específico mais recente da IA sem repetir várias vezes nem cortar caracteres)
+  const allDiagnoses = assistantMsgs
+    .map((m) => m.diagnosedIssue?.trim())
+    .filter((d): d is string => Boolean(d));
   const specificDiagnoses = allDiagnoses.filter(
     (d) => !d.startsWith("Caso persistente após triagem")
   );
-  const fullDiagnosis =
+  const consolidatedDiagnosis =
     specificDiagnoses.length > 0
-      ? specificDiagnoses.join(" | ")
-      : allDiagnoses.join(" | ");
+      ? specificDiagnoses[specificDiagnoses.length - 1]
+      : allDiagnoses[allDiagnoses.length - 1];
 
-  // Coleta códigos de POPs consultados/recomendados enriquecidos com seus títulos oficiais
+  // Síntese das atitudes/orientações passadas pela IA para a TI (sem despejar o passo a passo 1, 2, 3...)
+  const actionSummaries = assistantMsgs
+    .map((m) => m.itActionSummary?.trim())
+    .filter((s): s is string => Boolean(s));
+
+  let aiGuidanceSummary = "";
+  if (actionSummaries.length > 0) {
+    // O itActionSummary da IA já consolida de forma acumulativa as atitudes tomadas até o momento
+    aiGuidanceSummary = actionSummaries[actionSummaries.length - 1];
+  } else {
+    // Fallback enxuto (ex.: mensagens em modo local sem itActionSummary): resume apenas a orientação principal sem listar steps
+    const fallbackSentences = Array.from(
+      new Set(
+        assistantMsgs
+          .filter((m) => !m.isInvestigativeQuestion)
+          .map((m) => m.content.trim().split("\n")[0].trim())
+          .filter(
+            (s) =>
+              s.length > 0 &&
+              !/como já fizemos todas as tentativas/i.test(s)
+          )
+      )
+    );
+    aiGuidanceSummary = fallbackSentences.join(" ");
+  }
+
+  // Comandos seguros orientados (desmembra cadeias "&&" para listar apenas os comandos únicos sem repetição)
+  const seenCmdLower = new Set<string>();
+  const conciseCommands: string[] = [];
+  assistantMsgs.forEach((m) => {
+    (m.commands ?? []).forEach((c) => {
+      const whereLabel = c.whereToRun === "cmd" ? "CMD" : "Win + R";
+      const parts = c.command
+        .split(/\s*&&\s*/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+
+      parts.forEach((singleCmd) => {
+        const key = singleCmd.toLowerCase();
+        if (!key || key === "hostname" || seenCmdLower.has(key)) return;
+        seenCmdLower.add(key);
+        conciseCommands.push(`[${whereLabel}] ${singleCmd}`);
+      });
+    });
+  });
+
+  // POPs associados com código + nome oficial do POP
   const suggestedCodes = Array.from(
     new Set(
       [
@@ -1177,69 +1226,12 @@ export function buildTicketSummary(
 
   const formattedPops = suggestedCodes.map((code) => {
     const found = POPS.find((p) => p.code === code);
-    return found ? `${found.code} (${found.title})` : code;
+    return found ? `${found.code} — ${found.title}` : code;
   });
-
-  // Monta na íntegra tudo o que a IA explicou e orientou no chat (sem corte de caracteres "..." nem limite de passos)
-  const fullAiGuidanceBlocks: string[] = [];
-  const seenSteps = new Set<string>();
-
-  assistantMsgs.forEach((m) => {
-    const cleanContent = m.content.trim();
-    const validSteps = (m.steps ?? [])
-      .map((s) => s.trim())
-      .filter(
-        (s) =>
-          s.length > 0 &&
-          !/copiar resumo|portal de chamados/i.test(s) &&
-          !seenSteps.has(s)
-      );
-
-    validSteps.forEach((s) => seenSteps.add(s));
-
-    const blockLines: string[] = [];
-    if (cleanContent) {
-      blockLines.push(`  - ${cleanContent.replace(/\n+/g, " ")}`);
-    }
-    validSteps.forEach((stepText, idx) => {
-      blockLines.push(`    ${idx + 1}. ${stepText}`);
-    });
-
-    if (blockLines.length > 0) {
-      fullAiGuidanceBlocks.push(blockLines.join("\n"));
-    }
-  });
-
-  // Comandos completos com rótulo, comando e explicação na íntegra
-  const seenCommands = new Set<string>();
-  const fullCommandLines: string[] = [];
-  assistantMsgs.forEach((m) => {
-    (m.commands ?? []).forEach((c) => {
-      const cmd = c.command.trim();
-      if (!cmd || cmd.toLowerCase() === "hostname" || seenCommands.has(cmd)) {
-        return;
-      }
-      seenCommands.add(cmd);
-      const whereLabel = c.whereToRun === "cmd" ? "CMD" : "Win + R";
-      fullCommandLines.push(
-        `  - [${whereLabel}] ${c.label.trim()}: ${cmd} (${c.explanation.trim()})`
-      );
-    });
-  });
-
-  const sentScreenshot = messages.some(
-    (m) => m.role === "user" && Boolean(m.imagePreviewUrl)
-  );
-  const escalatedByAi = assistantMsgs.some((m) => Boolean(m.suggestTicket));
-  const userReportedUnresolved = userTexts.some((t) =>
-    /nao resolveu|não resolveu|continua|mesmo erro|nao deu certo|não deu certo/i.test(
-      t
-    )
-  );
 
   const mainIssue =
-    userTexts.length > 0
-      ? userTexts.join(" | ")
+    dedupedUserTexts.length > 0
+      ? dedupedUserTexts.join(" | ")
       : "Solicitação de suporte via Assistente de Autoajuda (Portal POPs TI)";
 
   const nowStr = new Date().toLocaleString("pt-BR", {
@@ -1255,42 +1247,24 @@ export function buildTicketSummary(
     `• Relato do colaborador: ${mainIssue}`,
   ];
 
-  if (fullDiagnosis) {
-    lines.push(`• Diagnóstico técnico preliminar (IA): ${fullDiagnosis}`);
+  if (consolidatedDiagnosis) {
+    lines.push(`• Diagnóstico técnico preliminar (IA): ${consolidatedDiagnosis}`);
   }
 
-  if (fullAiGuidanceBlocks.length > 0) {
-    lines.push(
-      `• Orientações passadas pela IA no chat (na íntegra):\n${fullAiGuidanceBlocks.join(
-        "\n"
-      )}`
-    );
+  if (aiGuidanceSummary) {
+    lines.push(`• Orientações passadas pela IA: ${aiGuidanceSummary}`);
   }
 
-  if (fullCommandLines.length > 0) {
+  if (conciseCommands.length > 0) {
     lines.push(
-      `• Comandos seguros orientados:\n${fullCommandLines.join("\n")}`
+      `• Comandos seguros orientados: ${conciseCommands.join(" ; ")}`
     );
   }
 
   if (formattedPops.length > 0) {
-    lines.push(`• POPs relacionados: ${formattedPops.join(" | ")}`);
-  }
-
-  const statusNotes: string[] = [];
-  if (sentScreenshot) {
-    statusNotes.push("Print de erro analisado pela IA");
-  }
-  if (escalatedByAi) {
-    statusNotes.push(
-      "Requer atuação da TI (acesso remoto / permissão de Administrador ou servidor)"
-    );
-  } else if (userReportedUnresolved) {
-    statusNotes.push("Persistiu após tentativas guiadas de autoatendimento");
-  }
-
-  if (statusNotes.length > 0) {
-    lines.push(`• Observação p/ TI: ${statusNotes.join(" • ")}`);
+    const popLabel =
+      formattedPops.length === 1 ? "POP associado" : "POPs associados";
+    lines.push(`• ${popLabel}: ${formattedPops.join(" | ")}`);
   }
 
   return lines.join("\n");
@@ -1308,6 +1282,7 @@ interface ApiChatPayload {
   quickReplies?: string[];
   popCodes?: string[];
   diagnosedIssue?: string;
+  itActionSummary?: string;
   suggestTicket?: boolean;
   interactionId?: string;
 }
@@ -1378,6 +1353,7 @@ export async function generateAssistantReply(params: {
               commands: data.commands,
               quickReplies: data.quickReplies,
               diagnosedIssue: data.diagnosedIssue,
+              itActionSummary: data.itActionSummary,
               interactionId: data.interactionId,
               recommendedPops:
                 recommendedPops.length > 0 ? recommendedPops : undefined,

@@ -29,13 +29,13 @@ interface ChatRequestBody {
 
 interface GeminiStructuredReply {
   responseMode?: "investigate" | "solve" | "escalate";
-  screenTranscription?: string;
   content: string;
   steps?: string[];
   commands?: CommandSnippet[];
   quickReplies?: string[];
   popCodes?: string[];
   diagnosedIssue?: string;
+  itActionSummary?: string;
   suggestTicket?: boolean;
 }
 
@@ -142,8 +142,10 @@ REGRAS DE SEGURANÇA CORPORATIVA ECOVIS BPO:
 2. PROIBIDO comandos destrutivos (del /s, rd /s, rmdir /s, format, diskpart, reg delete), pedir senhas ou desativar antivírus/firewall/BitLocker.
 3. Se exigir senha de Administrador, instalação, liberação em servidor ou reparo físico, use "responseMode": "escalate", "suggestTicket": true e indique abrir chamado em ${TI_TICKET_URL}.
 
-4. CAMPO "diagnosedIssue" (USADO NO RESUMO DE ABERTURA DE CHAMADO DA TI):
-   - Sempre que "responseMode" for "solve" ou "escalate", preencha "diagnosedIssue" com um resumo técnico objetivo de 1 linha voltado para o analista de TI (ex.: sistema/aplicativo afetado, código/mensagem do erro visto no print ou relato, causa provável e se exige Admin/acesso remoto). Se for "investigate", deixe "".
+4. CAMPOS DE RESUMO TÉCNICO PARA A EQUIPE DE TI ("diagnosedIssue" e "itActionSummary"):
+   - Sempre que "responseMode" for "solve" ou "escalate":
+     • "diagnosedIssue": escreva 1 frase técnica consolidada e completa para o analista de TI (mantendo o nome/código exato do erro identificado no print ou relato + causa provável + motivo de intervenção da TI se persistente). Se for "investigate", deixe "".
+     • "itActionSummary": escreva um resumo executivo curto (1 a 2 frases completas, SEM listar passo a passo de botões/teclas) sintetizando para a equipe de TI todas as atitudes e verificações que você já orientou ao colaborador até este momento da conversa (ex.: "Orientada liberação e renovação de concessão DHCP e limpeza de cache DNS via CMD, mas o conflito de IP persistiu na rede local."). Se for "investigate", deixe "".
 
 FORMATO JSON OBRIGATÓRIO DE RESPOSTA:
 {
@@ -153,7 +155,8 @@ FORMATO JSON OBRIGATÓRIO DE RESPOSTA:
   "commands": [{"label": "Título curto", "whereToRun": "cmd", "command": "ipconfig /flushdns", "explanation": "O que faz em 1 frase"}],
   "quickReplies": ["Deu certo!", "Ainda não resolveu"],
   "popCodes": [],
-  "diagnosedIssue": "Sistema afetado + erro identificado + hipótese técnica objetiva p/ TI",
+  "diagnosedIssue": "Sistema afetado + erro exato + diagnóstico técnico consolidado p/ TI",
+  "itActionSummary": "Síntese técnica curta das atitudes e testes já orientados pela IA na conversa (sem passo a passo)",
   "suggestTicket": false
 }
 
@@ -195,6 +198,7 @@ const RESPONSE_JSON_SCHEMA = {
       items: { type: "string" },
     },
     diagnosedIssue: { type: "string" },
+    itActionSummary: { type: "string" },
     suggestTicket: { type: "boolean" },
   },
   required: ["responseMode", "content", "suggestTicket"],
@@ -810,6 +814,12 @@ export async function POST(request: Request) {
         ? parsed.diagnosedIssue.trim()
         : undefined;
 
+    const safeItActionSummary =
+      typeof parsed.itActionSummary === "string" &&
+      parsed.itActionSummary.trim().length > 0
+        ? parsed.itActionSummary.trim()
+        : undefined;
+
     return NextResponse.json({
       responseMode,
       content: parsed.content.trim(),
@@ -823,6 +833,7 @@ export async function POST(request: Request) {
       popCodes:
         safePopCodes && safePopCodes.length > 0 ? safePopCodes : undefined,
       diagnosedIssue: safeDiagnosedIssue,
+      itActionSummary: safeItActionSummary,
       suggestTicket:
         responseMode === "investigate"
           ? false
