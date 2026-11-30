@@ -54,11 +54,6 @@ const QUICK_STARTER_OPTIONS = [
     prompt: "Meus arquivos ou a nuvenzinha do OneDrive estão com problema",
     highlight: false,
   },
-  {
-    label: "🔧 Comandos rápidos (IP, Cache, Certificado)",
-    prompt: "Quero ver os comandos rápidos seguros de CMD e Executar",
-    highlight: false,
-  },
 ];
 
 function createWelcomeMessage(): ChatMessage {
