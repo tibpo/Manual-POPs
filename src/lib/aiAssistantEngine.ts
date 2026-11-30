@@ -1138,25 +1138,64 @@ export function buildTicketSummary(
     )
     .filter(Boolean);
 
-  const latestDiagnosis = [...messages]
-    .reverse()
-    .find((m) => m.role === "assistant" && m.diagnosedIssue?.trim())
-    ?.diagnosedIssue?.trim();
+  const assistantMsgs = messages.filter((m) => m.role === "assistant");
 
+  // Prioriza o diagnóstico técnico específico da IA (evitando sobrescrever por mensagem genérica de escalonamento)
+  const allDiagnoses = assistantMsgs
+    .map((m) => m.diagnosedIssue?.trim())
+    .filter((d): d is string => Boolean(d));
+  const specificDiagnosis = [...allDiagnoses]
+    .reverse()
+    .find((d) => !d.startsWith("Caso persistente após triagem"));
+  const bestDiagnosis = specificDiagnosis ?? allDiagnoses[allDiagnoses.length - 1];
+
+  // Coleta códigos de POPs consultados/recomendados enriquecidos com seus títulos oficiais
   const suggestedCodes = Array.from(
     new Set(
       [
         ...(currentPopCode ? [currentPopCode] : []),
-        ...messages.flatMap((m) =>
+        ...assistantMsgs.flatMap((m) =>
           (m.recommendedPops ?? []).map((p) => p.code)
         ),
       ].filter(Boolean)
     )
   );
 
+  const formattedPops = suggestedCodes.map((code) => {
+    const found = POPS.find((p) => p.code === code);
+    return found ? `${found.code} (${found.title})` : code;
+  });
+
+  // Coleta passos técnicos já orientados ao colaborador (ignorando instruções de "copiar resumo / abrir chamado")
+  const rawGuidedSteps = assistantMsgs.flatMap((m) => m.steps ?? []);
+  const technicalSteps = Array.from(
+    new Set(
+      rawGuidedSteps
+        .map((s) => s.trim())
+        .filter(
+          (s) =>
+            s.length > 0 &&
+            !/copiar resumo|portal de chamados/i.test(s)
+        )
+        .map((s) => (s.length > 110 ? `${s.slice(0, 107).trimEnd()}...` : s))
+    )
+  ).slice(0, 4);
+
   const executedCommands = Array.from(
     new Set(
-      messages.flatMap((m) => (m.commands ?? []).map((c) => c.command))
+      assistantMsgs
+        .flatMap((m) => (m.commands ?? []).map((c) => c.command.trim()))
+        .filter((cmd) => cmd.length > 0 && cmd.toLowerCase() !== "hostname")
+    )
+  );
+
+  const sentScreenshot = messages.some(
+    (m) => m.role === "user" && Boolean(m.imagePreviewUrl)
+  );
+  const escalatedByAi = assistantMsgs.some((m) => Boolean(m.suggestTicket));
+  const userReportedUnresolved = userTexts.some((t) =>
+    /nao resolveu|não resolveu|continua|mesmo erro|nao deu certo|não deu certo/i.test(
+      t
     )
   );
 
@@ -1165,35 +1204,56 @@ export function buildTicketSummary(
       ? userTexts.join(" | ")
       : "Solicitação de suporte via Assistente de Autoajuda (Portal POPs TI)";
 
-  const checkedPops =
-    suggestedCodes.length > 0
-      ? suggestedCodes.join(", ")
-      : "Triagem direta via IA de Autoajuda";
+  const nowStr = new Date().toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
   const lines = [
-    "Resumo de Pré-Atendimento (Assistente IA • Portal POPs TI)",
+    `Resumo de Pré-Atendimento IA • Portal POPs TI (${nowStr})`,
+    `• Relato do colaborador: ${mainIssue}`,
   ];
 
-  if (latestDiagnosis) {
-    lines.push(`• Diagnóstico identificado pela IA: ${latestDiagnosis}`);
+  if (bestDiagnosis) {
+    lines.push(`• Diagnóstico técnico preliminar (IA): ${bestDiagnosis}`);
   }
 
-  lines.push(
-    `• Relato do colaborador: ${mainIssue}`,
-    `• Procedimentos consultados: ${checkedPops}`
-  );
-
-  if (executedCommands.length > 0) {
+  if (technicalSteps.length > 0) {
     lines.push(
-      `• Comandos/verificações já orientados: ${executedCommands.join(" ; ")}`
+      `• Verificações já orientadas no autoatendimento: ${technicalSteps.join(
+        " ; "
+      )}`
     );
   }
 
-  lines.push(
-    "• Patrimônio / Hostname (rode 'hostname' no CMD): [informar aqui]",
-    "• Impacto no trabalho: [Parcial / Impedido de trabalhar]",
-    "• Print do erro (Win + Shift + S): [anexar no chamado]"
-  );
+  if (executedCommands.length > 0) {
+    lines.push(
+      `• Comandos seguros orientados: ${executedCommands.join(" ; ")}`
+    );
+  }
+
+  if (formattedPops.length > 0) {
+    lines.push(`• POPs relacionados: ${formattedPops.join(" | ")}`);
+  }
+
+  const statusNotes: string[] = [];
+  if (sentScreenshot) {
+    statusNotes.push("Print de erro analisado pela IA");
+  }
+  if (escalatedByAi) {
+    statusNotes.push(
+      "Requer atuação da TI (acesso remoto / permissão de Administrador ou servidor)"
+    );
+  } else if (userReportedUnresolved) {
+    statusNotes.push("Persistiu após tentativas guiadas de autoatendimento");
+  }
+
+  if (statusNotes.length > 0) {
+    lines.push(`• Observação p/ TI: ${statusNotes.join(" • ")}`);
+  }
 
   return lines.join("\n");
 }

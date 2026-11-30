@@ -142,6 +142,9 @@ REGRAS DE SEGURANÇA CORPORATIVA ECOVIS BPO:
 2. PROIBIDO comandos destrutivos (del /s, rd /s, rmdir /s, format, diskpart, reg delete), pedir senhas ou desativar antivírus/firewall/BitLocker.
 3. Se exigir senha de Administrador, instalação, liberação em servidor ou reparo físico, use "responseMode": "escalate", "suggestTicket": true e indique abrir chamado em ${TI_TICKET_URL}.
 
+4. CAMPO "diagnosedIssue" (USADO NO RESUMO DE ABERTURA DE CHAMADO DA TI):
+   - Sempre que "responseMode" for "solve" ou "escalate", preencha "diagnosedIssue" com um resumo técnico objetivo de 1 linha voltado para o analista de TI (ex.: sistema/aplicativo afetado, código/mensagem do erro visto no print ou relato, causa provável e se exige Admin/acesso remoto). Se for "investigate", deixe "".
+
 FORMATO JSON OBRIGATÓRIO DE RESPOSTA:
 {
   "responseMode": "solve",
@@ -150,7 +153,7 @@ FORMATO JSON OBRIGATÓRIO DE RESPOSTA:
   "commands": [{"label": "Título curto", "whereToRun": "cmd", "command": "ipconfig /flushdns", "explanation": "O que faz em 1 frase"}],
   "quickReplies": ["Deu certo!", "Ainda não resolveu"],
   "popCodes": [],
-  "diagnosedIssue": "Resumo técnico curto do problema/erro",
+  "diagnosedIssue": "Sistema afetado + erro identificado + hipótese técnica objetiva p/ TI",
   "suggestTicket": false
 }
 
@@ -805,7 +808,7 @@ export async function POST(request: Request) {
     const safeDiagnosedIssue =
       typeof parsed.diagnosedIssue === "string" &&
       parsed.diagnosedIssue.trim().length > 0
-        ? parsed.diagnosedIssue.trim().slice(0, 220)
+        ? parsed.diagnosedIssue.trim().slice(0, 280)
         : undefined;
 
     return NextResponse.json({
