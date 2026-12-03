@@ -23,7 +23,7 @@ export function EcovisLogo({ className = "h-6 w-auto" }: EcovisLogoProps) {
       </defs>
       {/* Símbolo circular vermelho com recortes brancos */}
       <g clipPath={`url(#${clipId})`}>
-        <circle cx="48" cy="48" r="42" fill="#C41E3A" />
+        <circle cx="48" cy="48" r="42" fill="#D41126" />
         {/* Faixa horizontal superior e inferior */}
         <rect x="0" y="38" width="96" height="5.5" fill="#FFFFFF" />
         <rect x="0" y="48.5" width="96" height="5.5" fill="#FFFFFF" />

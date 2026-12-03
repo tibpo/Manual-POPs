@@ -115,9 +115,9 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
 
   // PÁGINA 1 (Índice 0): CAPA DEDICADA BORDÔ ECOVIS® COM ESCRITA EM BRANCO
   let coverStream = "";
-  coverStream += "0.624 0.071 0.224 rg\n0 0 595 842 re f\n";
+  coverStream += "0.831 0.067 0.149 rg\n0 0 595 842 re f\n";
   coverStream += "1 1 1 rg\n52 732 185 44 re f\n";
-  coverStream += "0.769 0.118 0.227 rg\n75 754 14 0 360 arc f\n";
+  coverStream += "0.831 0.067 0.149 rg\n75 754 14 0 360 arc f\n";
   coverStream +=
     "0.55 0.54 0.54 rg\nBT /F2 20 Tf 98 747 Td (ECOVIS\\256) Tj ET\n";
   coverStream +=
@@ -185,7 +185,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
       pageAnnotations.push(currentAnnots);
     }
     stream = "0.980 0.973 0.961 rg\n0 0 595 842 re f\n";
-    stream += "0.624 0.071 0.224 rg\n0 834 595 8 re f\n";
+    stream += "0.831 0.067 0.149 rg\n0 834 595 8 re f\n";
     currentAnnots = [];
     y = 795;
   }
@@ -204,13 +204,13 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
   stream +=
     "1 1 1 rg\n46 " + (y - ruleBoxH) + " 503 " + ruleBoxH + " re f\n";
   stream +=
-    "0.624 0.071 0.224 rg\n46 " +
+    "0.831 0.067 0.149 rg\n46 " +
     (y - ruleBoxH) +
     " 4 " +
     ruleBoxH +
     " re f\n";
   stream +=
-    "0.624 0.071 0.224 rg\nBT /F2 9 Tf 58 " +
+    "0.831 0.067 0.149 rg\nBT /F2 9 Tf 58 " +
     (y - 16) +
     " Td (A REGRA DE OURO) Tj ET\n";
   let ry = y - 31;
@@ -274,7 +274,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
         cardHeight +
         " re S\n";
       stream +=
-        "0.624 0.071 0.224 rg\n" +
+        "0.831 0.067 0.149 rg\n" +
         x0 +
         " " +
         yBottom +
@@ -285,7 +285,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
       stream +=
         "1 0.945 0.949 rg\n" + (x0 + 10) + " " + (y - 16) + " 46 12 re f\n";
       stream +=
-        "0.624 0.071 0.224 rg\nBT /F2 7.8 Tf " +
+        "0.831 0.067 0.149 rg\nBT /F2 7.8 Tf " +
         (x0 + 14) +
         " " +
         (y - 13) +
@@ -293,7 +293,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
         pdfEscapeText(pop.code) +
         ") Tj ET\n";
       stream +=
-        "0.624 0.071 0.224 rg\nBT /F2 7.8 Tf " +
+        "0.831 0.067 0.149 rg\nBT /F2 7.8 Tf " +
         (x0 + colWidths - 26) +
         " " +
         (y - 13) +
@@ -341,7 +341,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
     };
 
     stream +=
-      "0.624 0.071 0.224 rg\nBT /F2 8.5 Tf 46 " +
+      "0.831 0.067 0.149 rg\nBT /F2 8.5 Tf 46 " +
       y +
       " Td (" +
       pdfEscapeText(pop.goal.toUpperCase()) +
@@ -372,7 +372,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
       backBtnH +
       " re S\n";
     stream +=
-      "0.624 0.071 0.224 rg\nBT /F2 7.5 Tf " +
+      "0.831 0.067 0.149 rg\nBT /F2 7.5 Tf " +
       (backBtnX + 8) +
       " " +
       (backBtnY + 4) +
@@ -387,7 +387,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
 
     y -= 17;
 
-    stream += "0.624 0.071 0.224 rg\n46 " + (y - 4) + " 54 16 re f\n";
+    stream += "0.831 0.067 0.149 rg\n46 " + (y - 4) + " 54 16 re f\n";
     stream +=
       "1 1 1 rg\nBT /F2 9 Tf 52 " +
       y +
@@ -422,7 +422,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
       ensureSpace(22 + textLines.length * 13);
 
       stream +=
-        "0.624 0.071 0.224 rg\nBT /F2 8.5 Tf 46 " +
+        "0.831 0.067 0.149 rg\nBT /F2 8.5 Tf 46 " +
         y +
         " Td (" +
         pdfEscapeText("PASSO " + (sIdx + 1) + ":") +
@@ -464,7 +464,7 @@ export function generateNativePdfBlob(themeId: ThemeId): Blob {
       pdfEscapeText("ECOVIS® • " + meta.title) +
       ") Tj ET\n";
     fStream +=
-      "0.624 0.071 0.224 rg\nBT /F2 8.5 Tf 315 30 Td (" +
+      "0.831 0.067 0.149 rg\nBT /F2 8.5 Tf 315 30 Td (" +
       pdfEscapeText("[Voltar ao Guia Inicial]") +
       ") Tj ET\n";
     fStream +=

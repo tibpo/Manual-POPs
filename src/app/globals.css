@@ -22,13 +22,13 @@ kbd {
 }
 
 code.inline-code {
-  background-color: #fff1f2;
-  border: 1px solid #fecdd3;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
   border-radius: 4px;
   padding: 1px 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.88em;
-  color: #9f1239;
+  color: #d41126;
   font-weight: 600;
 }
 
@@ -87,7 +87,7 @@ code.inline-code {
 }
 
 .pop-target-highlight {
-  box-shadow: 0 0 0 3px #9f1239 !important;
+  box-shadow: 0 0 0 3px #d41126 !important;
   transition: box-shadow 0.3s ease;
 }
 

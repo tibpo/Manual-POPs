@@ -14,10 +14,10 @@ const config: Config = {
       colors: {
         cream: "#FAF8F5",
         crimson: {
-          DEFAULT: "#9F1239",
-          dark: "#881337",
-          light: "#FFF1F2",
-          border: "#FECDD3",
+          DEFAULT: "#D41126",
+          dark: "#AD0D1F",
+          light: "#FEF2F2",
+          border: "#FECACA",
         },
         stoneink: "#1C1917",
       },
