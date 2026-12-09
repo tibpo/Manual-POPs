@@ -194,6 +194,7 @@ export function AiSelfHelpWidget({
   const [isMinimized, setIsMinimized] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [hasUnreadWhileMinimized, setHasUnreadWhileMinimized] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
 
   // Posicionamento livre (arrastar pelo site) e redimensionamento manual
   const [normalPosition, setNormalPosition] = useState<FloatingPosition | null>(
@@ -220,11 +221,39 @@ export function AiSelfHelpWidget({
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cmdCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMinimizedRef = useRef(isMinimized);
+
+  // Detecta viewport mobile (< 640px)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  // Bloqueia rolagem do fundo no mobile quando o chat está aberto em tela cheia
+  useEffect(() => {
+    if (!isOpen || isMinimized || !isMobileViewport) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen, isMinimized, isMobileViewport]);
+
+  // Ajusta altura automática do textarea conforme o usuário digita ou cola texto
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [inputValue, isOpen, isMinimized]);
 
   useEffect(() => {
     isMinimizedRef.current = isMinimized;
@@ -240,11 +269,11 @@ export function AiSelfHelpWidget({
   }, [messages, isTyping, isOpen, isMinimized, isExpanded, pendingImage]);
 
   useEffect(() => {
-    if (isOpen && !isMinimized) {
+    if (isOpen && !isMinimized && !isMobileViewport) {
       const t = setTimeout(() => inputRef.current?.focus(), 120);
       return () => clearTimeout(t);
     }
-  }, [isOpen, isMinimized]);
+  }, [isOpen, isMinimized, isMobileViewport]);
 
   useEffect(() => {
     return () => {
@@ -255,6 +284,7 @@ export function AiSelfHelpWidget({
 
   // Mantém a janela ativa dentro da área visível caso o navegador seja redimensionado ou mude de modo
   const clampPositionIntoViewport = useCallback(() => {
+    if (isMobileViewport) return;
     const el = panelRef.current;
     if (!el || typeof window === "undefined") return;
     const rect = el.getBoundingClientRect();
@@ -281,7 +311,7 @@ export function AiSelfHelpWidget({
           : null
       );
     }
-  }, [isExpanded, isMinimized]);
+  }, [isExpanded, isMinimized, isMobileViewport]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -297,9 +327,10 @@ export function AiSelfHelpWidget({
     return () => cancelAnimationFrame(id);
   }, [isOpen, isMinimized, isExpanded, clampPositionIntoViewport]);
 
-  // Arrastar o chat livremente por qualquer área do site
+  // Arrastar o chat livremente por qualquer área do site (apenas desktop)
   const handleDragStart = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (isMobileViewport) return;
       if (e.button !== 0 && e.pointerType === "mouse") return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("button, a, input, textarea")) return;
@@ -349,7 +380,6 @@ export function AiSelfHelpWidget({
         window.removeEventListener("pointerup", onPointerUp);
         window.removeEventListener("pointercancel", onPointerUp);
 
-        // Clique simples na barra quando minimizada já restaura o chat
         if (startedMinimized && !movedSignificantly) {
           setIsMinimized(false);
           setHasUnreadWhileMinimized(false);
@@ -360,12 +390,13 @@ export function AiSelfHelpWidget({
       window.addEventListener("pointerup", onPointerUp);
       window.addEventListener("pointercancel", onPointerUp);
     },
-    [isExpanded, isMinimized]
+    [isExpanded, isMinimized, isMobileViewport]
   );
 
-  // Redimensionar o chat pelas bordas/canto inferior direito quando no modo normal
+  // Redimensionar o chat pelas bordas/canto inferior direito quando no modo normal (desktop)
   const handleResizeStart = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (isMobileViewport) return;
       if (e.button !== 0 && e.pointerType === "mouse") return;
       const panel = panelRef.current;
       if (!panel || typeof window === "undefined") return;
@@ -379,7 +410,6 @@ export function AiSelfHelpWidget({
       const startWidth = rect.width;
       const startHeight = rect.height;
 
-      // Fixa a âncora atual (x, y) para redimensionar de forma previsível
       setNormalPosition((prev) => prev ?? { x: rect.left, y: rect.top });
       setIsResizing(true);
 
@@ -431,7 +461,7 @@ export function AiSelfHelpWidget({
       window.addEventListener("pointerup", onPointerUp);
       window.addEventListener("pointercancel", onPointerUp);
     },
-    []
+    [isMobileViewport]
   );
 
   const handleResetWindowLayout = useCallback(() => {
@@ -487,13 +517,26 @@ export function AiSelfHelpWidget({
     }
   }, []);
 
+  // Permite colar texto livremente no campo e só intercepta se houver arquivo de imagem real colado
   const handlePaste = useCallback(
     (e: React.ClipboardEvent) => {
+      const files = e.clipboardData?.files;
+      if (files && files.length > 0) {
+        const imageFile = Array.from(files).find((f) =>
+          f.type.startsWith("image/")
+        );
+        if (imageFile) {
+          e.preventDefault();
+          void attachFile(imageFile);
+          return;
+        }
+      }
+
       const items = e.clipboardData?.items;
       if (!items) return;
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        if (item.type.startsWith("image/")) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
           const file = item.getAsFile();
           if (file) {
             e.preventDefault();
@@ -545,6 +588,9 @@ export function AiSelfHelpWidget({
       }
 
       setInputValue("");
+      if (inputRef.current) {
+        inputRef.current.style.height = "auto";
+      }
       setPendingImage(null);
       setImageError(null);
       setIsTyping(true);
@@ -626,9 +672,21 @@ export function AiSelfHelpWidget({
     void sendMessage(inputValue, pendingImage);
   };
 
+  const handleInputKeyDown = (
+    e: React.KeyboardEvent<HTMLTextAreaElement>
+  ) => {
+    if (e.key === "Enter" && !e.shiftKey && !isMobileViewport) {
+      e.preventDefault();
+      void sendMessage(inputValue, pendingImage);
+    }
+  };
+
   const handleResetChat = () => {
     setMessages([createWelcomeMessage()]);
     setInputValue("");
+    if (inputRef.current) {
+      inputRef.current.style.height = "auto";
+    }
     setPendingImage(null);
     setImageError(null);
     setSummaryCopied(false);
@@ -652,9 +710,11 @@ export function AiSelfHelpWidget({
 
   const handleSelectPopFromChat = (code: string) => {
     onOpenPop(code);
-    // Se estava expandido cobrindo boa parte da tela, restaura p/ tamanho normal para facilitar leitura lado a lado do POP
-    if (isExpanded) {
+    if (isExpanded || isMobileViewport) {
       setIsExpanded(false);
+      if (isMobileViewport) {
+        setIsMinimized(true);
+      }
     }
   };
 
@@ -664,71 +724,97 @@ export function AiSelfHelpWidget({
 
   const lastMessageIndex = messages.length - 1;
   const activePos =
-    isExpanded && !isMinimized ? expandedPosition : normalPosition;
-  const hasCustomLayout = Boolean(
-    normalPosition || expandedPosition || customSize
-  );
+    !isMobileViewport && isExpanded && !isMinimized
+      ? expandedPosition
+      : !isMobileViewport
+      ? normalPosition
+      : null;
+  const hasCustomLayout =
+    !isMobileViewport &&
+    Boolean(normalPosition || expandedPosition || customSize);
 
-  // Estilos dinâmicos da janela flutuante (posição livre + tamanho aumentado / expandido / minimizado)
+  // Estilos dinâmicos da janela flutuante (no mobile usa tela cheia adaptável 100dvh; no desktop mantém posição livre)
   const floatingWindowStyle: React.CSSProperties = {};
   if (activePos) {
     floatingWindowStyle.left = `${activePos.x}px`;
     floatingWindowStyle.top = `${activePos.y}px`;
   }
 
-  if (!isMinimized && !isExpanded && customSize) {
+  if (!isMobileViewport && !isMinimized && !isExpanded && customSize) {
     floatingWindowStyle.width = `${customSize.width}px`;
     floatingWindowStyle.height = `${customSize.height}px`;
   }
 
-  const windowPositionClasses = activePos
+  const windowPositionClasses = isMobileViewport
+    ? isMinimized
+      ? "fixed z-50 bottom-4 left-3 right-3"
+      : "fixed z-50 inset-0"
+    : activePos
     ? "fixed z-50"
     : isExpanded && !isMinimized
     ? "fixed z-50 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
     : "fixed z-50 bottom-24 sm:bottom-28 lg:bottom-32 right-3 sm:right-12 lg:right-20 xl:right-28";
 
-  const windowSizeClasses = isMinimized
+  const windowSizeClasses = isMobileViewport
+    ? isMinimized
+      ? "w-auto"
+      : "w-full h-[100dvh] max-h-[100dvh] rounded-none border-0"
+    : isMinimized
     ? "w-[min(370px,calc(100vw-1.5rem))]"
     : isExpanded
-    ? "w-[calc(100vw-1.5rem)] sm:w-[min(940px,calc(100vw-2.5rem))] h-[min(86vh,calc(100vh-2rem))]"
+    ? "w-[calc(100vw-1.5rem)] sm:w-[min(940px,calc(100vw-2.5rem))] h-[min(86vh,calc(100vh-2rem))] rounded-2xl"
     : customSize
-    ? "max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)]"
-    : "w-[calc(100vw-1.25rem)] sm:w-[540px] lg:w-[570px] h-[min(710px,calc(100vh-8.5rem))] min-h-[420px]";
+    ? "max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] rounded-2xl"
+    : "w-[calc(100vw-1.25rem)] sm:w-[540px] lg:w-[570px] h-[min(710px,calc(100vh-8.5rem))] min-h-[420px] rounded-2xl";
 
   return (
     <>
-      {/* Janela Flutuante Movimentável da IA (Minimizada, Normal Maior ou Expandida) */}
+      {/* Janela Flutuante Movimentável da IA */}
       {isOpen && (
         <div
           ref={panelRef}
           style={floatingWindowStyle}
           onPaste={handlePaste}
-          className={`no-print ${windowPositionClasses} ${windowSizeClasses} bg-white border border-stone-200/95 rounded-2xl shadow-[0_22px_60px_-12px_rgba(0,0,0,0.35)] flex flex-col overflow-hidden ${
+          className={`no-print ${windowPositionClasses} ${windowSizeClasses} bg-white border border-stone-200/95 shadow-[0_22px_60px_-12px_rgba(0,0,0,0.35)] flex flex-col overflow-hidden ${
             isDragging || isResizing
               ? "select-none"
               : "transition-[width,height] duration-200"
           }`}
         >
-          {/* Barra Superior (Arraste para mover em qualquer ponto do site + Controles Minimizar / Expandir / Fechar) */}
+          {/* Barra Superior */}
           <div
             onPointerDown={handleDragStart}
             onDoubleClick={() => {
+              if (isMobileViewport) return;
               if (isMinimized) {
                 handleRestoreFromMinimized();
               } else {
                 handleToggleExpand();
               }
             }}
-            title="Arraste esta barra para mover o chat pelo site (duplo clique para expandir/restaurar)"
+            title={
+              isMobileViewport
+                ? "Autoajuda TI ECOVIS"
+                : "Arraste esta barra para mover o chat pelo site (duplo clique para expandir/restaurar)"
+            }
+            style={
+              isMobileViewport && !isMinimized
+                ? { paddingTop: "max(0.75rem, env(safe-area-inset-top))" }
+                : undefined
+            }
             className={`bg-crimson text-white px-3.5 py-3 flex items-center justify-between gap-2 shrink-0 select-none ${
-              isDragging ? "cursor-grabbing" : "cursor-grab"
+              isMobileViewport
+                ? ""
+                : isDragging
+                ? "cursor-grabbing"
+                : "cursor-grab"
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
-              {/* Indicador visual de arraste (Grip 6 pontos) */}
+              {/* Indicador visual de arraste apenas no desktop */}
               <div
                 aria-hidden="true"
-                className="text-white/60 hover:text-white/90 flex items-center shrink-0 px-0.5"
+                className="hidden sm:flex text-white/60 hover:text-white/90 items-center shrink-0 px-0.5"
               >
                 <svg className="w-3.5 h-4" viewBox="0 0 12 16" fill="currentColor">
                   <circle cx="3.5" cy="3" r="1.3" />
@@ -761,7 +847,7 @@ export function AiSelfHelpWidget({
                   <h3 className="text-sm font-extrabold tracking-tight truncate">
                     {isMinimized
                       ? "Guia IA (Minimizado)"
-                      : "Guia IA • Autoajuda e Solução"}
+                      : "Guia IA • Autoajuda TI"}
                   </h3>
                   <span
                     className={`inline-block w-2 h-2 rounded-full shrink-0 ${
@@ -780,20 +866,22 @@ export function AiSelfHelpWidget({
                   {isMinimized
                     ? isTyping
                       ? "Analisando sua solicitação..."
-                      : "Arraste p/ mover ou clique p/ reabrir"
+                      : "Toque em Restaurar para voltar ao chat"
+                    : isMobileViewport
+                    ? "Descreva o problema, cole texto ou envie foto"
                     : "Arraste esta barra p/ mover • Cole print (Ctrl+V)"}
                 </p>
               </div>
             </div>
 
             {/* Mecanismos de Ação da Janela */}
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {!isMinimized && (
                 <button
                   type="button"
                   onClick={handleResetChat}
                   title="Recomeçar conversa do zero"
-                  className="text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white px-2 py-1 rounded-md transition"
+                  className="text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 rounded-md transition"
                 >
                   Recomeçar
                 </button>
@@ -805,7 +893,7 @@ export function AiSelfHelpWidget({
                   onClick={handleResetWindowLayout}
                   title="Voltar chat para posição e tamanho padrão"
                   aria-label="Restaurar posição padrão"
-                  className="text-white/85 hover:text-white hover:bg-white/20 w-7 h-7 rounded-md flex items-center justify-center transition"
+                  className="hidden sm:flex text-white/85 hover:text-white hover:bg-white/20 w-7 h-7 rounded-md items-center justify-center transition"
                 >
                   <svg
                     className="w-3.5 h-3.5"
@@ -823,14 +911,14 @@ export function AiSelfHelpWidget({
                 </button>
               )}
 
-              {/* Botão Minimizar / Restaurar da barra minimizada */}
+              {/* Botão Minimizar / Restaurar */}
               {isMinimized ? (
                 <button
                   type="button"
                   onClick={handleRestoreFromMinimized}
                   title="Abrir novamente o chat"
                   aria-label="Restaurar chat minimizado"
-                  className="bg-white/20 hover:bg-white/30 text-white text-[11px] font-extrabold px-2.5 py-1 rounded-md flex items-center gap-1 transition"
+                  className="bg-white/20 hover:bg-white/30 text-white text-[11px] font-extrabold px-2.5 py-1.5 rounded-md flex items-center gap-1 transition"
                 >
                   <span>Restaurar</span>
                 </button>
@@ -838,9 +926,9 @@ export function AiSelfHelpWidget({
                 <button
                   type="button"
                   onClick={handleMinimize}
-                  title="Minimizar chat (mantém flutuando na tela)"
+                  title="Minimizar chat"
                   aria-label="Minimizar chat"
-                  className="text-white/90 hover:text-white hover:bg-white/20 w-7 h-7 rounded-md flex items-center justify-center transition"
+                  className="text-white/90 hover:text-white hover:bg-white/20 w-8 h-8 sm:w-7 sm:h-7 rounded-md flex items-center justify-center transition"
                 >
                   <svg
                     className="w-4 h-4"
@@ -858,52 +946,54 @@ export function AiSelfHelpWidget({
                 </button>
               )}
 
-              {/* Botão Expandir / Restaurar Tamanho */}
-              <button
-                type="button"
-                onClick={handleToggleExpand}
-                title={
-                  isExpanded && !isMinimized
-                    ? "Restaurar tamanho normal"
-                    : "Expandir janela do chat"
-                }
-                aria-label={
-                  isExpanded && !isMinimized
-                    ? "Restaurar tamanho normal"
-                    : "Expandir janela do chat"
-                }
-                className="text-white/90 hover:text-white hover:bg-white/20 w-7 h-7 rounded-md flex items-center justify-center transition"
-              >
-                {isExpanded && !isMinimized ? (
-                  <svg
-                    className="w-4 h-4"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2.2"
-                      d="M9 9L4 4m0 0v4m0-4h4m7 5l5-5m0 0v4m0-4h-4M9 15l-5 5m0 0v-4m0 4h4m7-5l5 5m0 0v-4m0 4h-4"
-                    />
-                  </svg>
-                ) : (
-                  <svg
-                    className="w-3.5 h-3.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2.2"
-                      d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"
-                    />
-                  </svg>
-                )}
-              </button>
+              {/* Botão Expandir (apenas desktop) */}
+              {!isMobileViewport && (
+                <button
+                  type="button"
+                  onClick={handleToggleExpand}
+                  title={
+                    isExpanded && !isMinimized
+                      ? "Restaurar tamanho normal"
+                      : "Expandir janela do chat"
+                  }
+                  aria-label={
+                    isExpanded && !isMinimized
+                      ? "Restaurar tamanho normal"
+                      : "Expandir janela do chat"
+                  }
+                  className="text-white/90 hover:text-white hover:bg-white/20 w-7 h-7 rounded-md flex items-center justify-center transition"
+                >
+                  {isExpanded && !isMinimized ? (
+                    <svg
+                      className="w-4 h-4"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="2.2"
+                        d="M9 9L4 4m0 0v4m0-4h4m7 5l5-5m0 0v4m0-4h-4M9 15l-5 5m0 0v-4m0 4h4m7-5l5 5m0 0v-4m0 4h-4"
+                      />
+                    </svg>
+                  ) : (
+                    <svg
+                      className="w-3.5 h-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="2.2"
+                        d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"
+                      />
+                    </svg>
+                  )}
+                </button>
+              )}
 
               {/* Botão Fechar */}
               <button
@@ -911,18 +1001,18 @@ export function AiSelfHelpWidget({
                 onClick={handleCloseWindow}
                 title="Fechar chat"
                 aria-label="Fechar assistente"
-                className="text-white/90 hover:text-white hover:bg-white/20 w-7 h-7 rounded-md flex items-center justify-center font-bold transition"
+                className="text-white/90 hover:text-white hover:bg-white/20 w-8 h-8 sm:w-7 sm:h-7 rounded-md flex items-center justify-center font-bold transition"
               >
                 ✕
               </button>
             </div>
           </div>
 
-          {/* Corpo Completo do Chat (Ocultado quando Minimizado, preservando conversa e estado) */}
+          {/* Corpo Completo do Chat */}
           {!isMinimized && (
             <>
-              {/* Barra Fixa de Ação Rápida: Abrir Chamado TI + Copiar Resumo */}
-              <div className="bg-crimson-light/80 border-b border-crimson-border px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              {/* Barra Fixa de Ação Rápida */}
+              <div className="bg-crimson-light/80 border-b border-crimson-border px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={handleCopyTicketSummary}
@@ -930,7 +1020,7 @@ export function AiSelfHelpWidget({
                 >
                   {summaryCopied
                     ? "✓ Resumo copiado!"
-                    : "📋 Copiar resumo p/ chamado"}
+                    : "📋 Copiar resumo"}
                 </button>
                 <a
                   href={TI_TICKET_URL}
@@ -944,8 +1034,8 @@ export function AiSelfHelpWidget({
 
               {/* Área de Mensagens */}
               <div
-                className={`flex-1 overflow-y-auto bg-cream/70 min-h-[260px] ${
-                  isExpanded ? "p-5 space-y-4" : "p-4 space-y-3.5"
+                className={`flex-1 overflow-y-auto overscroll-contain bg-cream/70 min-h-0 ${
+                  isExpanded ? "p-5 space-y-4" : "p-3.5 sm:p-4 space-y-3.5"
                 }`}
               >
                 {messages.map((msg, msgIndex) => {
@@ -969,10 +1059,10 @@ export function AiSelfHelpWidget({
                       <div
                         className={`${
                           isExpanded ? "max-w-[88%]" : "max-w-[94%]"
-                        } rounded-2xl px-4 py-3 ${
+                        } rounded-2xl px-3.5 sm:px-4 py-3 ${
                           isExpanded
                             ? "text-sm leading-relaxed"
-                            : "text-xs sm:text-[13.5px] leading-relaxed"
+                            : "text-[13.5px] leading-relaxed"
                         } shadow-sm ${
                           isUser
                             ? "bg-crimson text-white rounded-br-sm"
@@ -995,7 +1085,7 @@ export function AiSelfHelpWidget({
                           {msg.content}
                         </p>
 
-                        {/* Botão de Reanalisar Print caso tenha ocorrido pico na rede */}
+                        {/* Botão de Reanalisar Print */}
                         {msg.retryPayload && (
                           <div className="mt-2.5">
                             <button
@@ -1024,9 +1114,7 @@ export function AiSelfHelpWidget({
                             {msg.steps.map((st, idx) => (
                               <div
                                 key={`${msg.id}-st-${idx}`}
-                                className={`flex items-start gap-2.5 ${
-                                  isExpanded ? "text-[13.5px]" : "text-xs sm:text-[13px]"
-                                } text-stone-700 leading-relaxed`}
+                                className="flex items-start gap-2.5 text-[13px] text-stone-700 leading-relaxed"
                               >
                                 <span className="shrink-0 bg-crimson-light text-crimson border border-crimson-border font-extrabold text-[10.5px] px-1.5 py-0.5 rounded mt-0.5">
                                   {idx + 1}
@@ -1116,7 +1204,7 @@ export function AiSelfHelpWidget({
                           </div>
                         )}
 
-                        {/* Botão opcional para destravamento avançado quando sugerido em POP local */}
+                        {/* Botão opcional para destravamento avançado */}
                         {msg.advancedPlaybookId && (
                           <div className="mt-2.5 pt-2 border-t border-stone-100">
                             <button
@@ -1139,7 +1227,7 @@ export function AiSelfHelpWidget({
                           </div>
                         )}
 
-                        {/* POPs Ilustrados Complementares (Opcional) */}
+                        {/* POPs Ilustrados Complementares */}
                         {msg.recommendedPops &&
                           msg.recommendedPops.length > 0 && (
                             <div className="mt-2.5 pt-2 border-t border-stone-100 space-y-1.5">
@@ -1171,7 +1259,7 @@ export function AiSelfHelpWidget({
                             </div>
                           )}
 
-                        {/* Botão de Abertura Direta de Chamado quando aplicável */}
+                        {/* Botão de Abertura Direta de Chamado */}
                         {msg.suggestTicket && (
                           <div className="mt-3 pt-2.5 border-t border-stone-200/80 flex flex-wrap gap-1.5">
                             <button
@@ -1287,7 +1375,7 @@ export function AiSelfHelpWidget({
                           className={
                             item.highlight
                               ? "w-full text-left text-xs font-extrabold bg-crimson/10 hover:bg-crimson/15 text-crimson border border-crimson/35 px-3 py-2.5 rounded-xl transition"
-                              : "text-left text-[11.5px] font-semibold bg-white hover:bg-rose-50 text-stone-700 hover:text-crimson border border-stone-200 hover:border-crimson px-3 py-1.5 rounded-full transition"
+                              : "text-left text-[12px] font-semibold bg-white hover:bg-rose-50 text-stone-700 hover:text-crimson border border-stone-200 hover:border-crimson px-3 py-1.5 rounded-full transition"
                           }
                         >
                           {item.label}
@@ -1359,10 +1447,18 @@ export function AiSelfHelpWidget({
                 </div>
               )}
 
-              {/* Campo de digitação + Botão de Anexar Print */}
+              {/* Campo de digitação (font-size 16px no mobile p/ bloquear zoom no iPhone + textarea p/ colar texto longo) */}
               <form
                 onSubmit={handleFormSubmit}
-                className="relative p-3 bg-white border-t border-stone-200 flex items-center gap-2 shrink-0"
+                style={
+                  isMobileViewport
+                    ? {
+                        paddingBottom:
+                          "max(0.75rem, env(safe-area-inset-bottom))",
+                      }
+                    : undefined
+                }
+                className="relative p-3 bg-white border-t border-stone-200 flex items-end gap-2 shrink-0"
               >
                 <input
                   ref={fileInputRef}
@@ -1377,7 +1473,7 @@ export function AiSelfHelpWidget({
                   disabled={isTyping}
                   title="Enviar print ou foto do erro (ou cole com Ctrl + V)"
                   aria-label="Enviar print ou foto do erro"
-                  className="bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-crimson border border-stone-200 hover:border-crimson/40 rounded-xl p-2.5 transition shrink-0 disabled:opacity-45"
+                  className="bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-crimson border border-stone-200 hover:border-crimson/40 rounded-xl p-2.5 h-[42px] w-[42px] flex items-center justify-center transition shrink-0 disabled:opacity-45"
                 >
                   <svg
                     className="w-4 h-4"
@@ -1400,24 +1496,31 @@ export function AiSelfHelpWidget({
                   </svg>
                 </button>
 
-                <input
+                <textarea
                   ref={inputRef}
-                  type="text"
+                  rows={1}
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
-                  placeholder="Cole o print (Ctrl+V) ou conte o que houve..."
-                  className="flex-1 min-w-0 bg-stone-50 text-stoneink placeholder-stone-400 text-xs sm:text-sm rounded-xl px-3.5 py-2.5 border border-stone-200 focus:outline-none focus:border-crimson focus:bg-white transition"
+                  onKeyDown={handleInputKeyDown}
+                  onPaste={handlePaste}
+                  placeholder={
+                    isMobileViewport
+                      ? "Digite ou cole sua mensagem aqui..."
+                      : "Cole o print (Ctrl+V) ou conte o que houve..."
+                  }
+                  style={{ fontSize: isMobileViewport ? "16px" : undefined }}
+                  className="flex-1 min-w-0 max-h-28 overflow-y-auto resize-none select-text bg-stone-50 text-stoneink placeholder-stone-400 text-[16px] sm:text-sm leading-snug rounded-xl px-3.5 py-2.5 border border-stone-200 focus:outline-none focus:border-crimson focus:bg-white transition"
                 />
                 <button
                   type="submit"
                   disabled={(!inputValue.trim() && !pendingImage) || isTyping}
-                  className="bg-crimson hover:bg-crimson-dark disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-extrabold px-4 py-2.5 rounded-xl shadow-sm transition shrink-0"
+                  className="bg-crimson hover:bg-crimson-dark disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-extrabold px-4 h-[42px] rounded-xl shadow-sm transition shrink-0"
                 >
                   Enviar
                 </button>
 
-                {/* Alça discreta no canto inferior direito para esticar/redimensionar manualmente */}
-                {!isExpanded && (
+                {/* Alça discreta no canto inferior direito para redimensionar no desktop */}
+                {!isExpanded && !isMobileViewport && (
                   <div
                     onPointerDown={handleResizeStart}
                     title="Arraste o canto para ajustar o tamanho da janela"
@@ -1439,49 +1542,51 @@ export function AiSelfHelpWidget({
         </div>
       )}
 
-      {/* Botão Flutuante Fixo no Canto Inferior Direito (mantendo tamanho e posição aprovados) */}
-      <div
-        id="aiSelfHelpWidget"
-        className="no-print fixed bottom-8 right-5 sm:bottom-12 sm:right-12 lg:bottom-14 lg:right-20 xl:right-28 z-40 flex flex-col items-end"
-      >
-        <button
-          type="button"
-          onClick={handleLauncherClick}
-          aria-expanded={isOpen && !isMinimized}
-          aria-label="Abrir menu de autoajuda com IA e suporte de TI"
-          className="group inline-flex items-center gap-3 bg-crimson hover:bg-crimson-dark text-white px-5 py-3.5 sm:px-6 sm:py-4 rounded-full shadow-2xl border-2 border-white/25 active:scale-95 transition"
+      {/* Botão Flutuante Fixo no Canto Inferior Direito (oculto no mobile quando o chat está aberto em tela cheia) */}
+      {!(isOpen && !isMinimized && isMobileViewport) && (
+        <div
+          id="aiSelfHelpWidget"
+          className="no-print fixed bottom-8 right-5 sm:bottom-12 sm:right-12 lg:bottom-14 lg:right-20 xl:right-28 z-40 flex flex-col items-end"
         >
-          <span className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-white/15">
-            {isOpen && !isMinimized ? (
-              <span className="text-sm font-extrabold">✕</span>
-            ) : (
-              <>
-                <svg
-                  className="w-5 h-5 text-white"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
-                  />
-                </svg>
-                <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-crimson" />
-              </>
-            )}
-          </span>
-          <span className="text-sm sm:text-base font-extrabold tracking-tight">
-            {!isOpen
-              ? "Não achou? Autoajuda IA"
-              : isMinimized
-              ? "Restaurar Autoajuda"
-              : "Fechar Autoajuda"}
-          </span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={handleLauncherClick}
+            aria-expanded={isOpen && !isMinimized}
+            aria-label="Abrir menu de autoajuda com IA e suporte de TI"
+            className="group inline-flex items-center gap-3 bg-crimson hover:bg-crimson-dark text-white px-5 py-3.5 sm:px-6 sm:py-4 rounded-full shadow-2xl border-2 border-white/25 active:scale-95 transition"
+          >
+            <span className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-white/15">
+              {isOpen && !isMinimized ? (
+                <span className="text-sm font-extrabold">✕</span>
+              ) : (
+                <>
+                  <svg
+                    className="w-5 h-5 text-white"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
+                    />
+                  </svg>
+                  <sp=an className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-crimson" />
+                </>
+              )}
+            </span>
+            <span className="text-sm sm:text-base font-extrabold tracking-tight">
+              {!isOpen
+                ? "Não achou? Autoajuda IA"
+                : isMinimized
+                ? "Restaurar Autoajuda"
+                : "Fechar Autoajuda"}
+            </span>
+          </button>
+        </div>
+      )}
     </>
   );
 }
